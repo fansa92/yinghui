@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
 
-/// Desktop layout helpers (batch 2).
+/// Desktop layout helpers.
 ///
-/// Wide means a desktop-sized window: width >= 1024. The shell's own
-/// mobile/desktop switch (bottom nav vs NavigationRail) already uses
-/// 800; 1024 is the stricter breakpoint for content layout only, so
-/// tablets keep the phone-style single column.
+/// One breakpoint for the whole app: [kDesktopBreakpoint]. The shell's
+/// mobile/desktop switch (bottom NavigationBar vs NavigationRail), the
+/// content grids and the centred two-column pages all read the same
+/// value, so the navigation and the content flip at the same width.
+/// The shell used to switch at 800 while content switched at 1024,
+/// which left a 800–1024 band with a desktop rail around phone-style
+/// single-column content — a half-desktop mode nobody asked for.
+
+/// The single desktop breakpoint, in logical pixels.
+const double kDesktopBreakpoint = 1024;
 
 /// True on a desktop-sized window.
-bool isWideLayout(BuildContext context) =>
-    MediaQuery.of(context).size.width >= 1024;
+bool isDesktopLayout(BuildContext context) =>
+    MediaQuery.of(context).size.width >= kDesktopBreakpoint;
 
 /// Centres [child] with a max width on wide screens instead of letting
 /// it stretch full-width; on phones it is a plain pass-through.
@@ -23,7 +29,7 @@ class CenteredContent extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 1024) return child;
+        if (constraints.maxWidth < kDesktopBreakpoint) return child;
         return Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxWidth),
@@ -54,7 +60,7 @@ class ResponsiveTwoColumn extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 1024) {
+        if (constraints.maxWidth < kDesktopBreakpoint) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -79,4 +85,5 @@ class ResponsiveTwoColumn extends StatelessWidget {
 
 /// Grid column count that grows on wide screens: 2 on phones,
 /// 4 on desktop. Mobile behaviour is unchanged.
-int gridColumnsForWidth(double width) => width >= 1024 ? 4 : 2;
+int gridColumnsForWidth(double width) =>
+    width >= kDesktopBreakpoint ? 4 : 2;

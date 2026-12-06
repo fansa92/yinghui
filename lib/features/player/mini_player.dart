@@ -17,7 +17,7 @@ import 'player_service.dart';
 /// edge-to-edge at the bottom. The style settings only change the
 /// full-screen page, which is passed [settings] and [musicRepo] for
 /// that.
-class MiniPlayer extends StatelessWidget {
+class MiniPlayer extends StatefulWidget {
   const MiniPlayer({
     super.key,
     required this.player,
@@ -32,6 +32,38 @@ class MiniPlayer extends StatelessWidget {
   /// page falls back to the default style with no heart.
   final SettingsService? settings;
   final MusicRepository? musicRepo;
+
+  @override
+  State<MiniPlayer> createState() => _MiniPlayerState();
+}
+
+class _MiniPlayerState extends State<MiniPlayer> {
+  PlayerService get player => widget.player;
+
+  /// Fraction (0–1) of the scrub bar while the user drags it. Null
+  /// when the finger is up, so the live position drives the bar
+  /// again. Holding it means the position coming from the player
+  /// (which keeps running during the drag) never fights the thumb.
+  double? _dragValue;
+
+  Duration get _total =>
+      player.duration.inSeconds > 0 ? player.duration : Duration.zero;
+
+  String _format(Duration d) {
+    final m = d.inMinutes;
+    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  void _seekTo(double value) {
+    final total = _total;
+    if (total.inSeconds <= 0) return;
+    final seconds = (value * total.inSeconds).round().clamp(
+      0,
+      total.inSeconds,
+    );
+    player.seek(Duration(seconds: seconds));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -130,16 +162,84 @@ class MiniPlayer extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 6),
-                        // Playback progress is green; download progress is amber.
-                        LinearProgressIndicator(
-                          value: progress,
-                          backgroundColor: Theme.of(context)
-                              .colorScheme
-                              .onSurface
-                              .withValues(alpha: 0.12),
-                          color: YingHuiTheme.primaryGreen,
-                          minHeight: 3,
-                          borderRadius: BorderRadius.circular(2),
+                        // Scrubbable progress bar: a thin green bar that
+                        // doubles as a drag target. A drag only reports
+                        // the fraction of the bar width, so the whole
+                        // row (not just the 3px strip) is the seek hit-area.
+                        LayoutBuilder(
+                          builder: (context, box) {
+                            final value = _dragValue ?? progress;
+                            return GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onHorizontalDragStart: (d) => setState(
+                                () => _dragValue =
+                                    (d.localPosition.dx / box.maxWidth)
+                                        .clamp(0.0, 1.0),
+                              ),
+                              onHorizontalDragUpdate: (d) => setState(
+                                () => _dragValue =
+                                    (d.localPosition.dx / box.maxWidth)
+                                        .clamp(0.0, 1.0),
+                              ),
+                              onHorizontalDragEnd: (d) {
+                                final target = _dragValue ?? progress;
+                                setState(() => _dragValue = null);
+                                _seekTo(target);
+                              },
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  // Preview the time being scrubbed to, so
+                                  // the thumb position is not the only cue.
+                                  if (_dragValue != null) ...[                                    Text(
+                                      _format(
+                                        Duration(
+                                          seconds: (_dragValue! *
+                                                  duration.inSeconds)
+                                              .round(),
+                                        ),
+                                      ),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: YingHuiTheme.textMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                  ],
+                                  Stack(
+                                    children: [
+                                      LinearProgressIndicator(
+                                        value: value,
+                                        backgroundColor: Theme.of(context)
+                                            .colorScheme
+                                            .onSurface
+                                            .withValues(alpha: 0.12),
+                                        color: YingHuiTheme.primaryGreen,
+                                        minHeight: 3,
+                                        borderRadius:
+                                            BorderRadius.circular(2),
+                                      ),
+                                      if (_dragValue != null)
+                                        Positioned(
+                                          left:
+                                              (box.maxWidth - 10) * value - 5,
+                                          top: -3.5,
+                                          child: Container(
+                                            width: 10,
+                                            height: 10,
+                                            decoration: const BoxDecoration(
+                                              color:
+                                                  YingHuiTheme.primaryGreen,
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
                         ),
                         const SizedBox(height: 2),
                       ],

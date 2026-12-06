@@ -10,11 +10,13 @@ import '../../data/repositories/music_repository.dart';
 import '../../data/repositories/playback_store.dart';
 import '../../data/repositories/server_store.dart';
 import '../../data/repositories/video_repository.dart';
+import '../../core/widgets/desktop_layout.dart';
 import '../downloads/downloads_page.dart';
 import '../home/home_page.dart';
 import '../music/music_page.dart';
 import '../player/mini_player.dart';
 import '../player/player_service.dart';
+import '../search/search_page.dart';
 import '../settings/settings_page.dart';
 import '../video/video_page.dart';
 
@@ -91,6 +93,25 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  /// Opens the one search page for music, video and downloads; the
+  /// AppBar icon and the home search box both land here. The pages
+  /// themselves keep search fields for their own slice.
+  void _openSearch() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SearchPage(
+          musicRepo: widget.musicRepo,
+          videoRepo: widget.videoRepo,
+          downloadRepo: widget.downloadRepo,
+          player: widget.player,
+          history: widget.history,
+          settings: widget.settings,
+          appState: widget.appState,
+        ),
+      ),
+    );
+  }
+
   void _selectTab(int i) {
     _userNavigated = true;
     setState(() {
@@ -102,7 +123,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.of(context).size.width >= 800;
+    final wide = isDesktopLayout(context);
     final pages = [
       HomePage(
         store: widget.store,
@@ -112,7 +133,10 @@ class _AppShellState extends State<AppShell> {
         history: widget.history,
         player: widget.player,
         settings: widget.settings,
-        onSearchTap: () => _selectTab(1),
+        // The home search box used to jump to the Music tab (whose
+        // search only ever hit the music repo). It now opens the
+        // unified search page, so both entry points do the same thing.
+        onSearchTap: _openSearch,
       ),
       MusicPage(
         repo: widget.musicRepo,
@@ -136,9 +160,9 @@ class _AppShellState extends State<AppShell> {
         isActive: _index == 3,
       ),
     ];
-    // The mini-player is scoped to music pages only (the Music tab
-    // here; AlbumDetailPage pins its own copy): on Home / Video /
-    // Downloads it would sit above content it has nothing to do with.
+    // The mini-player is global now, not scoped to the Music tab: music
+    // keeps playing on Home, Video and Downloads, and this bar is the
+    // only way to see/pause it without reopening the Music tab.
     // IndexedStack keeps every visited tab mounted, so switching tabs
     // never rebuilds a page and never refetches its data; a tab that
     // has never been visited is a placeholder until the first visit.
@@ -153,12 +177,11 @@ class _AppShellState extends State<AppShell> {
             ],
           ),
         ),
-        if (_index == 1)
-          MiniPlayer(
-            player: widget.player,
-            settings: widget.settings,
-            musicRepo: widget.musicRepo,
-          ),
+        MiniPlayer(
+          player: widget.player,
+          settings: widget.settings,
+          musicRepo: widget.musicRepo,
+        ),
       ],
     );
     return Scaffold(
@@ -179,6 +202,11 @@ class _AppShellState extends State<AppShell> {
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.search),
+            tooltip: '搜索音乐、视频、下载',
+            onPressed: _openSearch,
+          ),
           if (_index == 3)
             IconButton(
               icon: const Icon(Icons.add),
