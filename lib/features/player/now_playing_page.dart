@@ -47,7 +47,8 @@ String _clock(Duration d) {
 /// it). Tapping a song anywhere else in the app plays it in place
 /// without destroying the queue (see [PlayerService.playTrack]).
 ///
-/// Desktop (width >= 1024): a two-column layout — left column large
+/// Desktop (width >= kDesktopBreakpoint, see [isDesktopLayout]): a
+/// two-column layout — left column large
 /// cover + title/artist + seek slider + play controls + volume
 /// (the controls sit directly under the cover), right column Up next
 /// queue only — centred with a max width of 1000. The style
@@ -131,7 +132,9 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     if (track == null) {
       return const Center(child: Text('还没有在播的歌曲。'));
     }
-    final content = isWideLayout(context) ? _desktopBody(track) : _body(track);
+    final content = isDesktopLayout(context)
+        ? _desktopBody(track)
+        : _body(track);
     if (_style == MusicPlayerStyle.appleMusic &&
         track.coverUrl != null &&
         track.coverUrl!.isNotEmpty) {
@@ -638,8 +641,8 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     );
   }
 
-  /// Desktop layout (width >= 1024): two columns inside the shared
-  /// 1000px centred content — left column large cover + title/artist
+  /// Desktop layout (width >= kDesktopBreakpoint): two columns inside the
+  /// shared 1000px centred content — left column large cover + title/artist
   /// + seek slider + play controls + volume, right column Up next
   /// queue only. The controls moved under the cover (they used to
   /// sit in the right column above the queue); the extra
