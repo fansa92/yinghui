@@ -541,10 +541,15 @@ class _MusicPageState extends State<MusicPage> {
                     childAspectRatio: 0.85,
                   ),
                   delegate: SliverChildBuilderDelegate((context, i) {
+                    // Trailing "loading more" cell. It must only exist
+                    // while a page is actually in flight: an
+                    // indeterminate CircularProgressIndicator animates
+                    // forever, which never lets the tree settle (and
+                    // spins on an idle list).
                     if (i >= _albums.length) {
-                      return const Center(
-                        child: CircularProgressIndicator(),
-                      );
+                      return _loadingMore
+                          ? const Center(child: CircularProgressIndicator())
+                          : const SizedBox.shrink();
                     }
                     final a = _albums[i];
                     return _albumCard(

@@ -16,8 +16,11 @@ import 'package:yinghui/data/repositories/music_repository.dart';
 import 'package:yinghui/data/repositories/playback_store.dart';
 import 'package:yinghui/data/repositories/server_store.dart';
 import 'package:yinghui/data/repositories/video_repository.dart';
+import 'package:yinghui/features/home/home_page.dart';
+import 'package:yinghui/features/music/music_page.dart';
 import 'package:yinghui/features/player/player_service.dart';
 import 'package:yinghui/features/shell/app_shell.dart';
+import 'package:yinghui/features/video/video_page.dart';
 
 /// Counting music repo: every load records one call per method, so the
 /// tests can tell an initial load from a tab-switch reload apart.
@@ -297,13 +300,18 @@ void main() {
     );
 
     // The pages also contain horizontal lists (Home's active-downloads
-    // row), so pull-to-refresh drags target the vertical list.
-    // Home/Video scroll through a CustomScrollView + slivers since the
-    // Sliver-ification pass; Music uses one GridView per section.
-    Finder verticalList() => find.byWidgetPredicate(
-      (w) =>
-          (w is ListView && w.scrollDirection == Axis.vertical) ||
-          (w is CustomScrollView && w.scrollDirection == Axis.vertical),
+    // row), so pull-to-refresh drags target the vertical list. Home,
+    // Video and Music scroll through a CustomScrollView + slivers since
+    // the Sliver-ification pass (Video is still a ListView), and every
+    // visited tab stays mounted in the shell's IndexedStack, so the
+    // finder is scoped to one page instead of matching globally.
+    Finder pageList(Type page) => find.descendant(
+      of: find.byType(page),
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is CustomScrollView ||
+            (w is ListView && w.scrollDirection == Axis.vertical),
+      ),
     );
 
     Future<void> tapTab(WidgetTester tester, String label) async {
@@ -377,17 +385,18 @@ void main() {
       await pumpShell(tester);
 
       // Home: pull the list down.
-      await tester.drag(verticalList(), const Offset(0, 400));
+      await tester.drag(pageList(HomePage), const Offset(0, 400));
       await tester.pumpAndSettle();
       expect(music.albumsCalls, 2);
       expect(video.continueCalls, 2);
       expect(video.recentCalls, 2);
 
-      // Music: pull the browse view down (one GridView per
-      // section now; the first is the albums preview).
+      // Music: pull the browse view down. P0 Sliver-ified the
+      // sections into one CustomScrollView (the last GridView per
+      // section is gone).
       await tapTab(tester, '音乐');
       expect(music.albumsCalls, 3);
-      await tester.drag(find.byType(GridView).first, const Offset(0, 400));
+      await tester.drag(pageList(MusicPage), const Offset(0, 400));
       await tester.pumpAndSettle();
       expect(music.albumsCalls, 4);
       expect(music.artistsCalls, 2);
@@ -397,7 +406,7 @@ void main() {
       // Video: pull the list down.
       await tapTab(tester, '视频');
       expect(video.continueCalls, 3);
-      await tester.drag(verticalList(), const Offset(0, 400));
+      await tester.drag(pageList(VideoPage), const Offset(0, 400));
       await tester.pumpAndSettle();
       expect(video.continueCalls, 4);
       expect(video.recentCalls, 4);

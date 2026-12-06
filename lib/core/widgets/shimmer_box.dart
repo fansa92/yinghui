@@ -36,14 +36,25 @@ class _ShimmerBoxState extends State<ShimmerBox>
   int _sweepsLeft = _sweeps;
   bool _resting = false;
 
+  bool _started = false;
+
   @override
   void initState() {
     super.initState();
     _controller.addStatusListener(_onStatus);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
     // Honour "remove animations" (system accessibility setting): with
     // the ticker suppressed, value 0 paints the first frame's gradient
-    // and nothing else ever runs.
-    if (!MediaQuery.of(context).disableAnimations) _controller.forward(from: 0);
+    // and nothing else ever runs. This reads MediaQuery, so it cannot
+    // live in initState.
+    if (MediaQuery.of(context).disableAnimations) return;
+    _controller.forward(from: 0);
   }
 
   void _onStatus(AnimationStatus status) {
