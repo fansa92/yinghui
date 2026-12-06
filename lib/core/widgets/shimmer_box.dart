@@ -40,9 +40,10 @@ class _ShimmerBoxState extends State<ShimmerBox>
   void initState() {
     super.initState();
     _controller.addStatusListener(_onStatus);
-    // Honour "remove animations"; a muted ticker paints the first
-    // frame's gradient and stays put.
-    if (TickerMode.of(context)) _controller.forward(from: 0);
+    // Honour "remove animations" (system accessibility setting): with
+    // the ticker suppressed, value 0 paints the first frame's gradient
+    // and nothing else ever runs.
+    if (!MediaQuery.of(context).disableAnimations) _controller.forward(from: 0);
   }
 
   void _onStatus(AnimationStatus status) {
