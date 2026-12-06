@@ -298,8 +298,12 @@ void main() {
 
     // The pages also contain horizontal lists (Home's active-downloads
     // row), so pull-to-refresh drags target the vertical list.
+    // Home/Video scroll through a CustomScrollView + slivers since the
+    // Sliver-ification pass; Music uses one GridView per section.
     Finder verticalList() => find.byWidgetPredicate(
-      (w) => w is ListView && w.scrollDirection == Axis.vertical,
+      (w) =>
+          (w is ListView && w.scrollDirection == Axis.vertical) ||
+          (w is CustomScrollView && w.scrollDirection == Axis.vertical),
     );
 
     Future<void> tapTab(WidgetTester tester, String label) async {

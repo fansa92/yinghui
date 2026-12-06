@@ -19,13 +19,45 @@ class ShimmerBox extends StatefulWidget {
 
 class _ShimmerBoxState extends State<ShimmerBox>
     with SingleTickerProviderStateMixin {
+  /// Sweeps per placeholder, deliberately bounded. A loop that never
+  /// ends keeps a frame scheduled forever, which (a) never lets the
+  /// widget tree settle for a11y/layout passes and (b) reads as a
+  /// bug when the image is stuck instead of merely slow: after these
+  /// sweeps the block rests as a flat skeleton tile, and a slower
+  /// image simply replaces it when it finally arrives.
+  static const int _sweeps = 3;
+  static const Duration _sweep = Duration(milliseconds: 900);
+
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1200),
-  )..repeat();
+    duration: _sweep,
+  );
+
+  int _sweepsLeft = _sweeps;
+  bool _resting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addStatusListener(_onStatus);
+    // Honour "remove animations"; a muted ticker paints the first
+    // frame's gradient and stays put.
+    if (TickerMode.of(context)) _controller.forward(from: 0);
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    if (_sweepsLeft <= 0) {
+      setState(() => _resting = true);
+      return;
+    }
+    _sweepsLeft--;
+    _controller.forward(from: 0);
+  }
 
   @override
   void dispose() {
+    _controller.removeStatusListener(_onStatus);
     _controller.dispose();
     super.dispose();
   }
@@ -35,6 +67,15 @@ class _ShimmerBoxState extends State<ShimmerBox>
     final scheme = Theme.of(context).colorScheme;
     final base = scheme.surfaceContainerHighest;
     final highlight = scheme.onSurface.withValues(alpha: 0.08);
+    final radius = BorderRadius.circular(widget.borderRadius);
+    if (_resting) {
+      // Out of sweeps: a flat skeleton block beats a shimmer that
+      // never resolves. No animation running, so nothing keeps the
+      // frame clock alive.
+      return DecoratedBox(
+        decoration: BoxDecoration(borderRadius: radius, color: base),
+      );
+    }
     // ListenableBuilder, not AnimatedBuilder: the `listenable` name on
     // AnimatedBuilder only exists on recent SDKs, and this widget is
     // deliberately buildable on the CI's pinned channel.
@@ -45,7 +86,7 @@ class _ShimmerBoxState extends State<ShimmerBox>
         final t = _controller.value * 2 - 1;
         return DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.borderRadius),
+            borderRadius: radius,
             gradient: LinearGradient(
               begin: Alignment(t - 0.5, 0),
               end: Alignment(t + 0.5, 0),

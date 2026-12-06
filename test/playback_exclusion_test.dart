@@ -241,7 +241,7 @@ void main() {
   });
 
   group('MiniPlayer scoping', () {
-    testWidgets('shows only on the Music tab', (tester) async {
+    testWidgets('stays mounted on every tab', (tester) async {
       // Mobile width: bottom NavigationBar (the shell switches to a
       // rail at >= 800).
       tester.view.physicalSize = const Size(390, 844);
@@ -287,9 +287,10 @@ void main() {
         matching: find.text(label),
       );
 
-      // Home: no mini-player.
-      expect(find.byType(MiniPlayer), findsNothing);
-      expect(find.text('Exclusion Song'), findsNothing);
+      // Home: the mini-player is global now (music keeps playing
+      // outside the Music tab), so it is already here on boot.
+      expect(find.byType(MiniPlayer), findsOneWidget);
+      expect(find.text('Exclusion Song'), findsOneWidget);
 
       // Music tab: mini-player appears.
       await tester.tap(navLabel('音乐'));
@@ -298,17 +299,17 @@ void main() {
       expect(find.byType(MiniPlayer), findsOneWidget);
       expect(find.text('Exclusion Song'), findsOneWidget);
 
-      // Video tab: gone again.
+      // Video tab: still there, same bar, no tab-scoped rebuild.
       await tester.tap(navLabel('视频'));
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.byType(MiniPlayer), findsNothing);
+      expect(find.byType(MiniPlayer), findsOneWidget);
 
-      // Downloads tab: still gone.
+      // Downloads tab: still there.
       await tester.tap(navLabel('下载'));
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.byType(MiniPlayer), findsNothing);
+      expect(find.byType(MiniPlayer), findsOneWidget);
     });
 
     testWidgets('mini-player floats above the bottom of AlbumDetailPage', (
