@@ -17,6 +17,7 @@ class AlbumDetailPage extends StatefulWidget {
     required this.repo,
     required this.player,
     this.settings,
+    this.heroTag,
   });
 
   final Album album;
@@ -27,6 +28,11 @@ class AlbumDetailPage extends StatefulWidget {
   /// page so the chosen player style applies there too. When null
   /// the page falls back to the default style.
   final SettingsService? settings;
+
+  /// Hero tag of the cover that opened this page (unique per list
+  /// slot). The detail header reuses the same tag so the cover flies
+  /// from the grid into this page and back. Null/empty = plain push.
+  final String? heroTag;
 
   @override
   State<AlbumDetailPage> createState() => _AlbumDetailPageState();
@@ -137,6 +143,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                             size: 140,
                             borderRadius: 12,
                             iconSize: 48,
+                            heroTag: widget.heroTag,
                           ),
                           const SizedBox(width: 16),
                           Expanded(

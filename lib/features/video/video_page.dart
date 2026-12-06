@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
@@ -266,7 +267,7 @@ class _VideoPageState extends State<VideoPage> {
     }
   }
 
-  void _openDetail(VideoItem item) {
+  void _openDetail(VideoItem item, {String? heroTag}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => VideoDetailPage(
@@ -275,6 +276,7 @@ class _VideoPageState extends State<VideoPage> {
           history: widget.history,
           settings: widget.settings,
           appState: widget.appState,
+          heroTag: heroTag,
         ),
       ),
     );
@@ -396,11 +398,18 @@ class _VideoPageState extends State<VideoPage> {
                       return SizedBox(
                         width: 120,
                         child: InkWell(
-                          onTap: () => _openDetail(v),
+                          onTap: () => _openDetail(
+                            v,
+                            heroTag: 'video-continue:${v.serverId}:${v.id}',
+                          ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              PosterImage(posterUrl: v.posterUrl),
+                              PosterImage(
+                                posterUrl: v.posterUrl,
+                                heroTag:
+                                    'video-continue:${v.serverId}:${v.id}',
+                              ),
                               const SizedBox(height: 4),
                               LinearProgressIndicator(
                                 value: v.progress,
@@ -466,7 +475,10 @@ class _VideoPageState extends State<VideoPage> {
                 for (final category in _visibleCategories) ...[
                   _categoryHeader(category),
                   const SizedBox(height: 8),
-                  _categoryRow(category),
+                  _categoryRow(
+                    category,
+                    _recentCategories.indexOf(category),
+                  ),
                   const SizedBox(height: 16),
                 ],
               ],
@@ -552,32 +564,37 @@ class _VideoPageState extends State<VideoPage> {
   /// One category's items as a horizontal poster row (same card shape
   /// as 继续观看）, not a vertical list — the page reads as a media
   /// browser, and the row scrolls without pushing the rest down.
-  Widget _categoryRow(RecentCategory category) {
+  Widget _categoryRow(RecentCategory category, int categoryIndex) {
     return SizedBox(
       height: 230,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: category.items.length,
         separatorBuilder: (_, _) => const SizedBox(width: 12),
-        itemBuilder: (context, i) => _categoryCard(category.items[i]),
+        itemBuilder: (context, i) => _categoryCard(category.items[i], categoryIndex, i),
       ),
     );
   }
 
-  Widget _categoryCard(VideoItem v) {
+  /// A category poster card. [categoryIndex]/[itemIndex] keep the hero
+  /// tag unique across rows and within a row: Flutter requires one
+  /// unique Hero tag per route subtree, and every tab here lives in
+  /// the shell's single subtree.
+  Widget _categoryCard(VideoItem v, int categoryIndex, int itemIndex) {
     final subtitle = [
       if (v.year != null) '${v.year}',
       v.typeLabel,
       if (v.episodeCountText != null) v.episodeCountText!,
     ].join(' · ');
+    final heroTag = 'video-cat$categoryIndex:$itemIndex:${v.serverId}:${v.id}';
     return SizedBox(
       width: 120,
       child: InkWell(
-        onTap: () => _openDetail(v),
+        onTap: () => _openDetail(v, heroTag: heroTag),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            PosterImage(posterUrl: v.posterUrl),
+            PosterImage(posterUrl: v.posterUrl, heroTag: heroTag),
             const SizedBox(height: 4),
             Text(
               v.title,
@@ -611,10 +628,17 @@ class _VideoPageState extends State<VideoPage> {
               height: 220,
               width: double.infinity,
               child: hero.backdropUrl != null
-                  ? Image.network(
-                      hero.backdropUrl!,
+                  ? CachedNetworkImage(
+                      imageUrl: hero.backdropUrl!,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => _heroPlaceholder(),
+                      // Full-bleed backdrop: decode at display size, not
+                      // the server's original (this is the single most
+                      // expensive image on the page).
+                      memCacheWidth: (MediaQuery.of(context).size.width *
+                              MediaQuery.of(context).devicePixelRatio)
+                          .round(),
+                      fadeInDuration: const Duration(milliseconds: 200),
+                      errorWidget: (_, _, _) => _heroPlaceholder(),
                     )
                   : _heroPlaceholder(),
             ),

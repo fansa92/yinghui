@@ -34,6 +34,7 @@ class VideoDetailPage extends StatefulWidget {
     required this.history,
     required this.settings,
     this.appState,
+    this.heroTag,
   });
 
   final VideoItem item;
@@ -41,6 +42,11 @@ class VideoDetailPage extends StatefulWidget {
   final PlaybackStore history;
   final SettingsService settings;
   final AppStateStore? appState;
+
+  /// Hero tag of the poster that opened this page (unique per list
+  /// slot). The detail header reuses the same tag so the poster flies
+  /// from the list into this page and back. Null/empty = plain push.
+  final String? heroTag;
 
   @override
   State<VideoDetailPage> createState() => _VideoDetailPageState();
@@ -339,7 +345,7 @@ class _VideoDetailPageState extends State<VideoDetailPage> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PosterImage(posterUrl: item.posterUrl),
+        PosterImage(posterUrl: item.posterUrl, heroTag: widget.heroTag),
         const SizedBox(width: 16),
         Expanded(
           child: Column(
