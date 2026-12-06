@@ -61,6 +61,13 @@ class BackdropHeader extends StatelessWidget {
             child: CachedNetworkImage(
               imageUrl: url,
               fit: BoxFit.cover,
+              // Backdrops are full-bleed 1920px originals: decoding one
+              // at natural size costs several MB and most of a frame.
+              // Cap the decode at twice the display width.
+              memCacheWidth: (MediaQuery.of(context).size.width *
+                      MediaQuery.of(context).devicePixelRatio)
+                  .round(),
+              fadeInDuration: const Duration(milliseconds: 200),
               placeholder: (_, _) => const SizedBox.shrink(),
               errorWidget: (_, _, _) => const SizedBox.shrink(),
             ),

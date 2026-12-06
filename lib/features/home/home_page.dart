@@ -13,8 +13,10 @@ import '../../data/repositories/playback_store.dart';
 import '../../data/repositories/server_store.dart';
 import '../../data/repositories/video_repository.dart';
 import '../music/album_detail_page.dart';
+import '../music/cover_image.dart';
 import '../player/player_service.dart';
 import '../video/category_items_page.dart';
+import '../video/poster_image.dart';
 import '../video/video_detail_page.dart';
 
 /// Home: search, server status, continue watching/listening,
@@ -25,6 +27,16 @@ import '../video/video_detail_page.dart';
 /// empty behind an explicit hint — the old demo library is gone: the
 /// home tab must never present fake titles as if they were the user's
 /// library.
+///
+/// The page is one [CustomScrollView] of slivers: the recently-added
+/// media live in real [SliverGrid]s / lazily built rows instead of
+/// shrink-wrapped GridViews inside a ListView, so only the covers on
+/// screen are laid out and decoded. Covers go through [PosterImage] /
+/// [CoverImage] (bounded decode, fade-in, shimmer placeholders), and
+/// the hero tags that fly into the pushed detail pages are namespaced
+/// per list (`home-continue:*`, `home-catN:*`, `home-recent-album:*`)
+/// — the whole shell is a single route subtree, so a bare item id
+/// would collide with the same item shown in another tab.
 class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
@@ -131,7 +143,9 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  void _openVideo(VideoItem item) {
+  /// Open a video, forwarding its list [heroTag] so the poster flies
+  /// into the detail page and back. Null = plain push (no hero).
+  void _openVideo(VideoItem item, {String? heroTag}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => VideoDetailPage(
@@ -139,6 +153,23 @@ class _HomePageState extends State<HomePage> {
           repo: widget.videoRepo,
           history: widget.history,
           settings: widget.settings,
+          heroTag: heroTag,
+        ),
+      ),
+    );
+  }
+
+  /// Open an album, forwarding its list [heroTag] so the cover flies
+  /// into the detail page and back. Null = plain push (no hero).
+  void _openAlbum(Album album, {String? heroTag}) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AlbumDetailPage(
+          album: album,
+          repo: widget.musicRepo,
+          player: widget.player,
+          settings: widget.settings,
+          heroTag: heroTag,
         ),
       ),
     );
@@ -169,6 +200,10 @@ class _HomePageState extends State<HomePage> {
     ]);
   }
 
+  /// Widgets that are not slivers (search bar, cards, rows) get
+  /// wrapped here so they can live in the page's [CustomScrollView].
+  Widget _sliverBox(Widget child) => SliverToBoxAdapter(child: child);
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -187,247 +222,303 @@ class _HomePageState extends State<HomePage> {
             final showHint = !_hasAnyCredentials;
             return RefreshIndicator(
               onRefresh: _load,
-              child: ListView(
+              child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(16),
-                children: [
-                  SearchBar(
-                    hintText: '搜索音乐、视频、下载',
-                    leading: const Icon(Icons.search),
-                    backgroundColor: WidgetStateProperty.all(
-                      Theme.of(context).colorScheme.surfaceContainerHighest,
-                    ),
-                    elevation: WidgetStateProperty.all(0),
-                    onTap: widget.onSearchTap,
-                  ),
-                  const SizedBox(height: 16),
-                  _sectionTitle('服务器'),
-                  SizedBox(
-                    height: 44,
-                    child: widget.store.servers.isEmpty
-                        ? const _ServerChip(
-                            label: '还没有服务器——去设置里添加',
-                            online: false,
-                          )
-                        : ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: widget.store.servers.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: 8),
-                            itemBuilder: (context, i) {
-                              final s = widget.store.servers[i];
-                              return _ServerChip(
-                                label: '${s.name} · ${s.type.label}',
-                                online: true,
-                              );
-                            },
+                slivers: [
+                  // Everything above the media rows: fixed-height boxes.
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    sliver: SliverList(
+                      delegate: SliverChildListDelegate([
+                        SearchBar(
+                          hintText: '搜索音乐、视频、下载',
+                          leading: const Icon(Icons.search),
+                          backgroundColor: WidgetStateProperty.all(
+                            Theme.of(context).colorScheme.surfaceContainerHighest,
                           ),
-                  ),
-                  const SizedBox(height: 16),
-                  if (showHint)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        '还没有服务器——在设置里添加 Navidrome、Emby 或'
-                        '下载器账号，这里就会显示你的媒体库。',
-                        style: TextStyle(color: YingHuiTheme.textMuted),
-                      ),
-                    ),
-                  // Only with real downloader credentials: without
-                  // them the shared repo holds no tasks at all, so
-                  // there is nothing to show here.
-                  if (widget.downloadRepo.hasCredentials &&
-                      downloading.isNotEmpty) ...[
-                    _sectionTitle('下载'),
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(
-                          Icons.download,
-                          color: YingHuiTheme.downloadAmber,
+                          elevation: WidgetStateProperty.all(0),
+                          onTap: widget.onSearchTap,
                         ),
-                        title: Text(downloading.first.name),
-                        subtitle: Text(
-                          '${downloading.first.progressText} · ${_speedText(totalSpeed)}',
+                        const SizedBox(height: 16),
+                        _sectionTitle('服务器'),
+                        SizedBox(
+                          height: 44,
+                          child: widget.store.servers.isEmpty
+                              ? const _ServerChip(
+                                  label: '还没有服务器——去设置里添加',
+                                  online: false,
+                                )
+                              : ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: widget.store.servers.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(width: 8),
+                                  itemBuilder: (context, i) {
+                                    final s = widget.store.servers[i];
+                                    return _ServerChip(
+                                      label: '${s.name} · ${s.type.label}',
+                                      online: true,
+                                    );
+                                  },
+                                ),
                         ),
-                        trailing: Text(
-                          '${downloading.length} 个进行中',
-                          style: const TextStyle(color: YingHuiTheme.textMuted),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    // Download progress is amber; playback progress is green.
-                    LinearProgressIndicator(
-                      value: downloading.first.progress,
-                      color: YingHuiTheme.downloadAmber,
-                      backgroundColor: Theme.of(context).colorScheme.onSurface
-                          .withValues(alpha: 0.12),
-                      minHeight: 4,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  if (_videoError != null &&
-                      _continueWatching.isEmpty &&
-                      _recentVideoCategories.isEmpty) ...[
-                    _sectionError('视频加载失败', _videoError!, _load),
-                    const SizedBox(height: 16),
-                  ],
-                  if (_musicError != null && _recentAlbums.isEmpty) ...[
-                    _sectionError('音乐加载失败', _musicError!, _load),
-                    const SizedBox(height: 16),
-                  ],
-                  if (_continueWatching.isNotEmpty) ...[
-                    _sectionTitle('继续观看'),
-                    SizedBox(
-                      height: 200,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: _continueWatching.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 12),
-                        itemBuilder: (context, i) {
-                          final v = _continueWatching[i];
-                          return InkWell(
-                            onTap: () => _openVideo(v),
-                            child: _PosterCard(
-                              title: v.title,
-                              progress: v.progress,
+                        const SizedBox(height: 16),
+                        if (showHint)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              '还没有服务器——在设置里添加 Navidrome、Emby 或'
+                              '下载器账号，这里就会显示你的媒体库。',
+                              style: TextStyle(color: YingHuiTheme.textMuted),
                             ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  if (_recentHistory.isNotEmpty) ...[
-                    _sectionTitle('继续收听'),
-                    ..._recentHistory.map(
-                      (h) => ListTile(
-                        leading: Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: YingHuiTheme.primaryGreen.withValues(
-                              alpha: 0.25,
-                            ),
-                            borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Icon(
-                            Icons.music_note,
-                            color: YingHuiTheme.primaryGreen,
-                          ),
-                        ),
-                        title: Text(h.title),
-                        subtitle: Text(
-                          h.positionSeconds > 0
-                              ? '从 ${_positionText(h.positionSeconds)} 继续'
-                              : '最近播放',
-                        ),
-                        trailing: const Icon(Icons.play_arrow),
-                        onTap: () => _playHistory(h),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  if (_recentAlbums.isNotEmpty ||
-                      _recentVideoCategories.isNotEmpty) ...[
-                    _sectionTitle('最近添加'),
-                    if (_recentAlbums.isNotEmpty)
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: gridColumnsForWidth(
-                            MediaQuery.of(context).size.width,
-                          ),
-                          mainAxisSpacing: 12,
-                          crossAxisSpacing: 12,
-                          childAspectRatio: 0.85,
-                        ),
-                        itemCount: _recentAlbums.length,
-                        itemBuilder: (context, i) {
-                          final a = _recentAlbums[i];
-                          return _AlbumCard(
-                            title: a.title,
-                            subtitle: a.artist,
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => AlbumDetailPage(
-                                  album: a,
-                                  repo: widget.musicRepo,
-                                  player: widget.player,
-                                  settings: widget.settings,
+                        // Only with real downloader credentials: without
+                        // them the shared repo holds no tasks at all, so
+                        // there is nothing to show here.
+                        if (widget.downloadRepo.hasCredentials &&
+                            downloading.isNotEmpty) ...[
+                          _sectionTitle('下载'),
+                          Card(
+                            child: ListTile(
+                              leading: const Icon(
+                                Icons.download,
+                                color: YingHuiTheme.downloadAmber,
+                              ),
+                              title: Text(downloading.first.name),
+                              subtitle: Text(
+                                '${downloading.first.progressText} · ${_speedText(totalSpeed)}',
+                              ),
+                              trailing: Text(
+                                '${downloading.length} 个进行中',
+                                style: const TextStyle(
+                                  color: YingHuiTheme.textMuted,
                                 ),
                               ),
                             ),
-                          );
-                        },
+                          ),
+                          const SizedBox(height: 8),
+                          // Download progress is amber; playback
+                          // progress is green.
+                          LinearProgressIndicator(
+                            value: downloading.first.progress,
+                            color: YingHuiTheme.downloadAmber,
+                            backgroundColor: Theme.of(context)
+                                .colorScheme
+                                .onSurface
+                                .withValues(alpha: 0.12),
+                            minHeight: 4,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        if (_videoError != null &&
+                            _continueWatching.isEmpty &&
+                            _recentVideoCategories.isEmpty) ...[
+                          _sectionError('视频加载失败', _videoError!, _load),
+                          const SizedBox(height: 16),
+                        ],
+                        if (_musicError != null && _recentAlbums.isEmpty) ...[
+                          _sectionError('音乐加载失败', _musicError!, _load),
+                          const SizedBox(height: 16),
+                        ],
+                        if (_continueWatching.isNotEmpty) ...[
+                          _sectionTitle('继续观看'),
+                          SizedBox(
+                            height: 200,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: _continueWatching.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 12),
+                              itemBuilder: (context, i) {
+                                final v = _continueWatching[i];
+                                final heroTag =
+                                    'home-continue:${v.serverId}:${v.id}';
+                                return _PosterCard(
+                                  title: v.title,
+                                  progress: v.progress,
+                                  posterUrl: v.posterUrl,
+                                  heroTag: heroTag,
+                                  onTap: () => _openVideo(
+                                    v,
+                                    heroTag: heroTag,
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        if (_recentHistory.isNotEmpty) ...[
+                          _sectionTitle('继续收听'),
+                          ..._recentHistory.map(
+                            (h) => ListTile(
+                              leading: Container(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: YingHuiTheme.primaryGreen.withValues(
+                                    alpha: 0.25,
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Icon(
+                                  Icons.music_note,
+                                  color: YingHuiTheme.primaryGreen,
+                                ),
+                              ),
+                              title: Text(h.title),
+                              subtitle: Text(
+                                h.positionSeconds > 0
+                                    ? '从 ${_positionText(h.positionSeconds)} 继续'
+                                    : '最近播放',
+                              ),
+                              trailing: const Icon(Icons.play_arrow),
+                              onTap: () => _playHistory(h),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                      ]),
+                    ),
+                  ),
+                  // Recently added: album grid + per-library poster
+                  // rows, all real slivers now.
+                  if (_recentAlbums.isNotEmpty ||
+                      _recentVideoCategories.isNotEmpty) ...[
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      sliver: SliverList(
+                        delegate: SliverChildListDelegate([
+                          _sectionTitle('最近添加'),
+                        ]),
                       ),
-                    for (final category in _recentVideoCategories) ...[
+                    ),
+                    if (_recentAlbums.isNotEmpty)
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        sliver: SliverGrid(
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: gridColumnsForWidth(
+                              MediaQuery.of(context).size.width,
+                            ),
+                            mainAxisSpacing: 12,
+                            crossAxisSpacing: 12,
+                            childAspectRatio: 0.85,
+                          ),
+                          delegate: SliverChildBuilderDelegate((context, i) {
+                            final a = _recentAlbums[i];
+                            final heroTag =
+                                'home-recent-album:${a.serverId}:${a.id}';
+                            return _AlbumCard(
+                              title: a.title,
+                              subtitle: a.artist,
+                              image: CoverImage(
+                                coverUrl: a.coverUrl,
+                                fill: true,
+                                borderRadius: 0,
+                                heroTag: heroTag,
+                              ),
+                              onTap: () => _openAlbum(
+                                a,
+                                heroTag: heroTag,
+                              ),
+                            );
+                          }, childCount: _recentAlbums.length),
+                        ),
+                      ),
+                    for (var ci = 0;
+                        ci < _recentVideoCategories.length;
+                        ci++) ...[
                       // A library name ("电影" / "电视剧") heads its own
                       // row, with a "更多" button when the category has
                       // a library behind it; the single fake category
                       // is just "最近添加".
-                      if (category.name != '最近添加' ||
-                          category.libraries.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Row(
-                            children: [
-                              if (category.name != '最近添加')
-                                Text(
-                                  category.name,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              const Spacer(),
-                              if (category.libraries.isNotEmpty)
-                                TextButton(
-                                  onPressed: () => _openCategory(category),
-                                  style: TextButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
+                      if (_recentVideoCategories[ci].name != '最近添加' ||
+                          _recentVideoCategories[ci].libraries.isNotEmpty) ...
+                        [
+                          const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                          _sliverBox(
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Row(
+                                children: [
+                                  if (_recentVideoCategories[ci].name !=
+                                      '最近添加')
+                                    Text(
+                                      _recentVideoCategories[ci].name,
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
+                                  const Spacer(),
+                                  if (_recentVideoCategories[ci]
+                                      .libraries
+                                      .isNotEmpty)
+                                    TextButton(
+                                      onPressed: () => _openCategory(
+                                        _recentVideoCategories[ci],
+                                      ),
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text('更多 ›'),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      SliverToBoxAdapter(
+                        child: SizedBox(
+                          height: 200,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: _recentVideoCategories[ci].items.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 12),
+                            itemBuilder: (context, i) {
+                              final v = _recentVideoCategories[ci].items[i];
+                              final subtitle = [
+                                if (v.year != null) '${v.year}',
+                                v.typeLabel,
+                                if (v.episodeCountText != null)
+                                  v.episodeCountText!,
+                              ].join(' · ');
+                              final heroTag =
+                                  'home-cat$ci:$i:${v.serverId}:${v.id}';
+                              return SizedBox(
+                                width: 140,
+                                child: _AlbumCard(
+                                  title: v.title,
+                                  subtitle: subtitle,
+                                  image: PosterImage(
+                                    posterUrl: v.posterUrl,
+                                    fill: true,
+                                    borderRadius: 12,
+                                    heroTag: heroTag,
                                   ),
-                                  child: const Text('更多 ›'),
+                                  onTap: () => _openVideo(
+                                    v,
+                                    heroTag: heroTag,
+                                  ),
                                 ),
-                            ],
+                              );
+                            },
                           ),
                         ),
-                      ],
-                      SizedBox(
-                        height: 200,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: category.items.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 12),
-                          itemBuilder: (context, i) {
-                            final v = category.items[i];
-                            final subtitle = [
-                              if (v.year != null) '${v.year}',
-                              v.typeLabel,
-                              if (v.episodeCountText != null)
-                                v.episodeCountText!,
-                            ].join(' · ');
-                            return SizedBox(
-                              width: 140,
-                              child: _AlbumCard(
-                                title: v.title,
-                                subtitle: subtitle,
-                                onTap: () => _openVideo(v),
-                              ),
-                            );
-                          },
-                        ),
                       ),
+                      const SliverToBoxAdapter(child: SizedBox(height: 16)),
                     ],
                   ],
+                  const SliverToBoxAdapter(child: SizedBox(height: 16)),
                 ],
               ),
             );
@@ -493,66 +584,90 @@ class _ServerChip extends StatelessWidget {
   }
 }
 
-/// 2:3 poster with a green resume-progress bar.
+/// 2:3 poster with a green resume-progress bar, and a hero that flies
+/// into the video detail page when the same tag is forwarded there.
 class _PosterCard extends StatelessWidget {
-  const _PosterCard({required this.title, required this.progress});
+  const _PosterCard({
+    required this.title,
+    required this.progress,
+    required this.onTap,
+    this.posterUrl,
+    this.heroTag,
+  });
 
   final String title;
   final double progress;
+
+  /// Opens the video detail page for this poster.
+  final VoidCallback onTap;
+
+  /// Poster URL from the Emby item; null/empty falls back to a movie
+  /// tile drawn by [PosterImage] (the old card showed only that tile).
+  final String? posterUrl;
+
+  /// Hero tag shared with the detail page's poster (unique per slot).
+  final String? heroTag;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       width: 120,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: YingHuiTheme.card,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Center(
-                child: Icon(
-                  Icons.movie,
-                  size: 40,
-                  color: YingHuiTheme.primaryGreen,
-                ),
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: PosterImage(
+                posterUrl: posterUrl,
+                fill: true,
+                borderRadius: 12,
+                heroTag: heroTag,
               ),
             ),
-          ),
-          const SizedBox(height: 4),
-          LinearProgressIndicator(
-            value: progress,
-            color: YingHuiTheme.primaryGreen,
-            backgroundColor: Theme.of(context).colorScheme.onSurface
-                .withValues(alpha: 0.12),
-            minHeight: 3,
-            borderRadius: BorderRadius.circular(2),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 13),
-          ),
-        ],
+            const SizedBox(height: 4),
+            LinearProgressIndicator(
+              value: progress,
+              color: YingHuiTheme.primaryGreen,
+              backgroundColor: Theme.of(context).colorScheme.onSurface
+                  .withValues(alpha: 0.12),
+              minHeight: 3,
+              borderRadius: BorderRadius.circular(2),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
+/// A cover/poster card for the recently-added rows: square (albums) or
+/// 2:3 (video categories) art on top, title and subtitle beneath.
+///
+/// [image] is the art widget filling the card's top area — callers
+/// pass a [CoverImage] or [PosterImage] already wrapped with the right
+/// hero tag, so the art flies into the pushed detail page.
 class _AlbumCard extends StatelessWidget {
   const _AlbumCard({
     required this.title,
     required this.subtitle,
+    required this.image,
     required this.onTap,
   });
 
   final String title;
   final String subtitle;
+
+  /// Art filling the card's top area, with its hero tag applied.
+  final Widget image;
+
   final VoidCallback onTap;
 
   @override
@@ -563,23 +678,7 @@ class _AlbumCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: YingHuiTheme.primaryGreen.withValues(alpha: 0.2),
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(16),
-                  ),
-                ),
-                child: const Center(
-                  child: Icon(
-                    Icons.album,
-                    size: 48,
-                    color: YingHuiTheme.primaryGreen,
-                  ),
-                ),
-              ),
-            ),
+            Expanded(child: image),
             Padding(
               padding: const EdgeInsets.all(8),
               child: Column(

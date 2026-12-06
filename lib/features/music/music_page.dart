@@ -256,6 +256,24 @@ class _MusicPageState extends State<MusicPage> {
     );
   }
 
+  /// Open an album, forwarding its list [heroTag] so the cover flies
+  /// into the detail page and back. Heroes need one unique tag per
+  /// route subtree — all tabs live in the shell's subtree — so the
+  /// tag is namespaced by the list it came from (see _albumCard).
+  void _openAlbum(Album album, {String? heroTag}) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AlbumDetailPage(
+          album: album,
+          repo: widget.repo,
+          player: widget.player,
+          settings: widget.settings,
+          heroTag: heroTag,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!widget.repo.hasCredentials) return _emptyState();
@@ -378,16 +396,7 @@ class _MusicPageState extends State<MusicPage> {
                 leading: CoverImage(coverUrl: a.coverUrl),
                 title: Text(a.title),
                 subtitle: Text('${a.artist} · ${a.year ?? ''}'),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => AlbumDetailPage(
-                      album: a,
-                      repo: widget.repo,
-                      player: widget.player,
-                      settings: widget.settings,
-                    ),
-                  ),
-                ),
+                onTap: () => _openAlbum(a),
               ),
             ),
           ],
@@ -488,16 +497,7 @@ class _MusicPageState extends State<MusicPage> {
                     leading: CoverImage(coverUrl: a.coverUrl),
                     title: Text(a.title),
                     subtitle: Text(a.artist),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => AlbumDetailPage(
-                          album: a,
-                          repo: widget.repo,
-                          player: widget.player,
-                          settings: widget.settings,
-                        ),
-                      ),
-                    ),
+                    onTap: () => _openAlbum(a),
                   ),
                 ),
               ],
@@ -525,26 +525,37 @@ class _MusicPageState extends State<MusicPage> {
         }
         return RefreshIndicator(
           onRefresh: _loadInitial,
-          child: GridView.builder(
+          child: CustomScrollView(
             controller: _scrollController,
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: gridColumnsForWidth(
-                MediaQuery.of(context).size.width,
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverGrid(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: gridColumnsForWidth(
+                      MediaQuery.of(context).size.width,
+                    ),
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 0.85,
+                  ),
+                  delegate: SliverChildBuilderDelegate((context, i) {
+                    if (i >= _albums.length) {
+                      return const Center(
+                        child: CircularProgressIndicator(),
+                      );
+                    }
+                    final a = _albums[i];
+                    return _albumCard(
+                      a,
+                      'music-albums:${a.serverId}:${a.id}',
+                    );
+                  }),
+                ),
               ),
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 0.85,
-            ),
-            itemCount: _albums.length + (_hasMore ? 1 : 0),
-            itemBuilder: (context, i) {
-              if (i >= _albums.length) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              final a = _albums[i];
-              return _albumCard(a);
-            },
+              const SliverToBoxAdapter(child: SizedBox(height: 16)),
+            ],
           ),
         );
     }
@@ -575,33 +586,62 @@ class _MusicPageState extends State<MusicPage> {
     }
     return RefreshIndicator(
       onRefresh: _loadInitial,
-      child: ListView(
+      child: CustomScrollView(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        children: [
-          if (hasAlbums) ...[
-            _sectionHeader('专辑', '专辑'),
-            _albumGrid(_albums.take(8).toList()),
-            const SizedBox(height: 8),
-          ],
-          if (hasArtists) ...[
-            _sectionHeader('艺人', '艺人'),
-            _artistGrid(_artists.take(6).toList()),
-            const SizedBox(height: 8),
-          ],
+        slivers: [
+          if (hasAlbums) ...[_sectionHeader('专辑', '专辑'), _albumSliverGrid(_albums.take(8).toList(), 'music-browse-album'), _gap(8)],
+          if (hasArtists) ...[_sectionHeader('艺人', '艺人'), _artistSliverGrid(_artists.take(6).toList()), _gap(8)],
           if (hasPlaylists) ...[
             _sectionHeader('歌单', '歌单'),
-            ..._playlists.take(4).map(_playlistTile),
+            ..._playlists.take(4).map((p) => _sliverBox(_playlistTile(p))),
           ],
           if (hasStarred) ...[
             _sectionHeader('收藏', '收藏'),
+            // The starred albums are a different list from the browse
+            // preview above, so the same album can appear in both at
+            // once: their hero tags must differ (unique per subtree).
             if (_starredAlbums.isNotEmpty)
-              _albumGrid(_starredAlbums.take(4).toList()),
-            ..._starredSongs.take(4).map(_starredSongTile),
+              _albumSliverGrid(_starredAlbums.take(4).toList(), 'music-browse-star'),
+            ..._starredSongs.take(4).map((t) => _sliverBox(_starredSongTile(t))),
           ],
-          const SizedBox(height: 16),
+          _gap(16),
         ],
+      ),
+    );
+  }
+
+  /// A box widget (row, tile, gap) as one sliver of [CustomScrollView].
+  ///
+  /// The browse view is a sliver scroll view now: its grids are real
+  /// [SliverGrid]s instead of shrink-wrapped GridViews inside a
+  /// ListView, so only the covers on screen are laid out and decoded.
+  Widget _sliverBox(Widget child) => SliverPadding(
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    sliver: SliverToBoxAdapter(child: child),
+  );
+
+  Widget _gap(double height) => _sliverBox(SizedBox(height: height));
+
+  /// The album grid as a sliver, with the hero tag namespaced by the
+  /// list it belongs to (browse previews, starred, album tab) — Hero
+  /// tags must be unique within the shell's single route subtree.
+  Widget _albumSliverGrid(List<Album> albums, String tagPrefix) {
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      sliver: SliverGrid(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: gridColumnsForWidth(
+            MediaQuery.of(context).size.width,
+          ),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 0.85,
+        ),
+        delegate: SliverChildBuilderDelegate((context, i) {
+          final a = albums[i];
+          return _albumCard(a, '$tagPrefix:${a.serverId}:${a.id}');
+        }, childCount: albums.length),
       ),
     );
   }
@@ -609,61 +649,46 @@ class _MusicPageState extends State<MusicPage> {
   /// A browse section's header: title on the left, "查看全部" on the
   /// right, switching to that kind's full list (same as its chip).
   Widget _sectionHeader(String title, String filter) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 4),
-      child: Row(
-        children: [
-          Text(
-            title,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-          ),
-          const Spacer(),
-          TextButton(
-            onPressed: () => setState(() => _filter = filter),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    return _sliverBox(
+      Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 4),
+        child: Row(
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+              ),
             ),
-            child: const Text('查看全部 ›'),
-          ),
-        ],
+            const Spacer(),
+            TextButton(
+              onPressed: () => setState(() => _filter = filter),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('查看全部 ›'),
+            ),
+          ],
+        ),
       ),
-    );
-  }
-
-  Widget _albumGrid(List<Album> albums) {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: gridColumnsForWidth(MediaQuery.of(context).size.width),
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 0.85,
-      ),
-      itemCount: albums.length,
-      itemBuilder: (context, i) => _albumCard(albums[i]),
     );
   }
 
   /// One album card: square cover, title, artist · year, source.
   /// Tempus's library grid shows the same three lines under a
   /// square cover.
-  Widget _albumCard(Album a) {
+  ///
+  /// [heroTag] namespaces this card's cover within the shell's
+  /// single route subtree (all tabs share it); the same tag is
+  /// forwarded to [AlbumDetailPage] so the cover flies across.
+  Widget _albumCard(Album a, String heroTag) {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => AlbumDetailPage(
-              album: a,
-              repo: widget.repo,
-              player: widget.player,
-              settings: widget.settings,
-            ),
-          ),
-        ),
+        onTap: () => _openAlbum(a, heroTag: heroTag),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -685,6 +710,7 @@ class _MusicPageState extends State<MusicPage> {
                         coverUrl: a.coverUrl,
                         fill: true,
                         borderRadius: 0,
+                        heroTag: heroTag,
                       ),
               ),
             ),
@@ -724,18 +750,23 @@ class _MusicPageState extends State<MusicPage> {
     );
   }
 
-  Widget _artistGrid(List<Artist> artists) {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: gridColumnsForWidth(MediaQuery.of(context).size.width),
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 0.85,
+  Widget _artistSliverGrid(List<Artist> artists) {
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      sliver: SliverGrid(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: gridColumnsForWidth(
+            MediaQuery.of(context).size.width,
+          ),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 0.85,
+        ),
+        delegate: SliverChildBuilderDelegate(
+          (context, i) => _artistCard(artists[i]),
+          childCount: artists.length,
+        ),
       ),
-      itemCount: artists.length,
-      itemBuilder: (context, i) => _artistCard(artists[i]),
     );
   }
 
