@@ -35,7 +35,10 @@ class _ShimmerBoxState extends State<ShimmerBox>
     final scheme = Theme.of(context).colorScheme;
     final base = scheme.surfaceContainerHighest;
     final highlight = scheme.onSurface.withValues(alpha: 0.08);
-    return AnimatedBuilder(
+    // ListenableBuilder, not AnimatedBuilder: the `listenable` name on
+    // AnimatedBuilder only exists on recent SDKs, and this widget is
+    // deliberately buildable on the CI's pinned channel.
+    return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
         // Sweep -1..1 so the highlight crosses the whole box.

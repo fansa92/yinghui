@@ -103,8 +103,8 @@ class _MiniPlayerState extends State<MiniPlayer> {
                       MaterialPageRoute<void>(
                         builder: (_) => NowPlayingPage(
                           player: player,
-                          settings: settings,
-                          musicRepo: musicRepo,
+                          settings: widget.settings,
+                          musicRepo: widget.musicRepo,
                         ),
                       ),
                     );
